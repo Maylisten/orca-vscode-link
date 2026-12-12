@@ -4,7 +4,7 @@
   "id": "vscode-web",
   "name": "vscode link",
   "version": "0.1.0",
-  "description": "在 Orca 浏览器标签页中一键打开本机或远端开发机的 VSCode（自动维护 SSH 本地隧道以支持完整剪贴板权限），支持选择项目与 Bot 目录。",
+  "description": "Open local or remote SSH workspaces and bot directories in VS Code Web directly inside an Orca browser tab, with automatic SSH localhost tunneling.",
   "author": {
     "name": "Maylisten",
     "url": "https://github.com/Maylisten"
