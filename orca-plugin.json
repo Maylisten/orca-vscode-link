@@ -1,0 +1,88 @@
+{
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "vscode-web",
+  "name": "vscode link",
+  "version": "0.1.0",
+  "description": "在 Orca 浏览器标签页中一键打开本机或远端开发机的 VSCode（自动维护 SSH 本地隧道以支持完整剪贴板权限），支持选择项目与 Bot 目录。",
+  "author": {
+    "name": "Maylisten",
+    "url": "https://github.com/Maylisten"
+  },
+  "repository": "https://github.com/Maylisten/orca-vscode-link",
+  "homepage": "https://github.com/Maylisten/orca-vscode-link",
+  "license": "MIT",
+  "engines": {
+    "orca": ">=1.4.274"
+  },
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "capabilities": [
+    { "kind": "workspace:read" },
+    { "kind": "workspace:write" },
+    { "kind": "notifications:show" },
+    { "kind": "settings:own" },
+    { "kind": "storage:own" }
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "vscode-web.open",
+        "title": "打开 vscode link",
+        "when": "global"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "open-vscode-web",
+        "text": "vscode link",
+        "icon": "code",
+        "tone": "neutral",
+        "tooltip": "选择项目或 Bot 目录，通过 vscode link 在标签页中打开",
+        "command": "vscode-web.open"
+      }
+    ],
+    "panels": [
+      {
+        "id": "picker",
+        "title": "vscode link",
+        "icon": {
+          "path": "M 20.697 4.658 L 16.844 2.804 a 1.165 1.165 0 0 0 -1.33 0.226 l -7.379 6.731 -3.214 -2.44 a 0.779 0.779 0 0 0 -0.995 0.044 L 2.895 8.304 A 0.78 0.78 0 0 0 2.894 9.457 L 5.681 12 2.894 14.543 a 0.78 0.78 0 0 0 0.001 1.154 L 3.927 16.633 a 0.779 0.779 0 0 0 0.995 0.044 l 3.214 -2.44 7.379 6.731 a 1.164 1.164 0 0 0 1.329 0.226 l 3.855 -1.854 A 1.17 1.17 0 0 0 21.36 18.287 V 5.712 a 1.17 1.17 0 0 0 -0.663 -1.055 z m -4.014 11.592 L 11.084 12 l 5.599 -4.249 v 8.499 z",
+          "viewBox": "0 0 24 24",
+          "mode": "fill"
+        },
+        "ui": "components",
+        "entry": "src/panel.tsx"
+      }
+    ],
+    "settings": [
+      {
+        "key": "localBasePort",
+        "title": "本地起始端口",
+        "description": "本机 VSCode Web 使用该端口，远端开发机的 SSH 隧道自动从下一个端口递增分配。",
+        "type": "integer",
+        "default": 8765,
+        "minimum": 1024,
+        "maximum": 65000
+      },
+      {
+        "key": "remotePort",
+        "title": "远端开发机监听端口",
+        "description": "远端开发机 127.0.0.1 上运行 code-server 的端口（不暴露公网/内网）。",
+        "type": "integer",
+        "default": 8765,
+        "minimum": 1024,
+        "maximum": 65000
+      },
+      {
+        "key": "sshTargetMap",
+        "title": "远端 SSH 目标映射（可选 JSON）",
+        "description": "当自动识别远端 SSH 目标失败时，可按 hostId 或环境名手工指定，例如 {\"n37-121-012\": \"xuhan.57@10.37.121.12\"}。",
+        "type": "string",
+        "default": "{}",
+        "multiline": true,
+        "placeholder": "{\"n37-121-012\": \"xuhan.57@10.37.121.12\"}"
+      }
+    ]
+  }
+}
