@@ -533,7 +533,7 @@ export async function listPairedBotDirs(
           .split('\n')
           .map((line) => line.trim())
           .filter(Boolean)
-          .map((line) => {
+          .map((line): BotDirEntry | null => {
             const [name, dirPath] = line.split('\t');
             if (!dirPath) return null;
             return {
@@ -608,116 +608,34 @@ export async function listWorktreesFromPairedEnvironments(
   return results.flat();
 }
 
-async function copyToClipboard(text: string): Promise<boolean> {
+function runClipboardCommand(cmd: string, args: string[], text: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const child = spawn(cmd, args, { stdio: ['pipe', 'ignore', 'ignore'] });
+    child.on('error', () => resolve(false));
+    child.on('close', (code) => resolve(code === 0));
+    child.stdin.on('error', () => resolve(false));
+    child.stdin.end(text);
+  });
+}
+
+export async function copyToClipboard(text: string): Promise<boolean> {
   if (process.platform === 'darwin') {
-    return new Promise((resolve) => {
-      const child = spawn('pbcopy', [], { stdio: ['pipe', 'ignore', 'ignore'] });
-      child.on('error', () => resolve(false));
-      child.on('close', (code) => resolve(code === 0));
-      child.stdin.end(text);
-    });
+    return runClipboardCommand('pbcopy', [], text);
+  }
+  if (process.platform === 'win32') {
+    return runClipboardCommand('clip', [], text);
+  }
+  const linuxCandidates: Array<[string, string[]]> = [
+    ['wl-copy', []],
+    ['xclip', ['-selection', 'clipboard']],
+    ['xsel', ['--clipboard', '--input']],
+  ];
+  for (const [cmd, args] of linuxCandidates) {
+    if (await runClipboardCommand(cmd, args, text)) {
+      return true;
+    }
   }
   return false;
-}
-
-async function resolveActivePairedWorktree(
-  orcaBin: string,
-  envName: string,
-  log: (msg: string) => void,
-): Promise<string | null> {
-  try {
-    const { stdout } = await execQuiet(
-      orcaBin,
-      ['--environment', envName, 'worktree', 'current', '--json'],
-      4000,
-    );
-    const parsed = JSON.parse(stdout) as {
-      ok?: boolean;
-      result?: {
-        worktree?: {
-          id?: string;
-          address?: { worktree?: string };
-        };
-      };
-    };
-    const wt = parsed.result?.worktree;
-    if (wt?.address?.worktree) return wt.address.worktree;
-    if (wt?.id) return wt.id.startsWith('folder:') ? wt.id : `id:${wt.id}`;
-  } catch (err) {
-    log(`worktree current failed on ${envName}: ${String(err)}`);
-  }
-  return null;
-}
-
-export async function openBrowserTabInOrca(
-  url: string,
-  preferredEnvName: string | null,
-  log: (msg: string) => void,
-): Promise<{
-  openedDirectly: boolean;
-  copiedToClipboard: boolean;
-  needsDesktopBridgeSetting?: boolean;
-}> {
-  const orcaBin = resolveOrcaBinary();
-
-  // 1. Try creating and focusing a browser tab directly in the active local workspace
-  try {
-    log(`Opening browser tab in active workspace: ${orcaBin} tab create --url ${url} --focus`);
-    await execQuiet(orcaBin, ['tab', 'create', '--url', url, '--focus'], 12000);
-    return { openedDirectly: true, copiedToClipboard: false };
-  } catch (err) {
-    const errMsg = String(err);
-    const isPairedServerError =
-      errMsg.includes('配对服务器') ||
-      errMsg.toLowerCase().includes('paired server') ||
-      errMsg.toLowerCase().includes('remote');
-    if (!isPairedServerError) {
-      throw err;
-    }
-    log(`Active workspace is on a paired server; creating tab on the active paired workspace via desktop browser bridge.`);
-  }
-
-  // 2. Active workspace is on a paired server (e.g. a remote Bot conversation):
-  // create the browser tab right inside that paired server's current workspace with --focus.
-  const envs = await listPairedEnvironments(log);
-  const candidates: string[] = [];
-  if (preferredEnvName) candidates.push(preferredEnvName);
-  for (const env of envs) {
-    if (!candidates.includes(env.name)) candidates.push(env.name);
-  }
-
-  let sawBridgeDisabled = false;
-  for (const envName of candidates) {
-    const selector = await resolveActivePairedWorktree(orcaBin, envName, log);
-    if (!selector) continue;
-    try {
-      log(`Opening tab on paired env ${envName} (--worktree ${selector}) with --focus`);
-      await execQuiet(
-        orcaBin,
-        ['--environment', envName, 'tab', 'create', '--worktree', selector, '--url', url, '--focus'],
-        12000,
-      );
-      return { openedDirectly: true, copiedToClipboard: false };
-    } catch (e) {
-      const msg = String(e);
-      log(`Paired tab create failed on ${envName}: ${msg}`);
-      if (
-        msg.includes('desktop_browser_bridge_unavailable') ||
-        msg.includes('No Orca desktop is sharing its browser') ||
-        msg.includes('Browser automation is unavailable')
-      ) {
-        sawBridgeDisabled = true;
-      }
-    }
-  }
-
-  // 3. Fallback if desktop browser sharing switch is not enabled yet: copy URL so user isn't stuck
-  const copied = await copyToClipboard(url);
-  return {
-    openedDirectly: false,
-    copiedToClipboard: copied,
-    needsDesktopBridgeSetting: sawBridgeDisabled,
-  };
 }
 
 async function resolveInstalledPluginKey(

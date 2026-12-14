@@ -2,13 +2,13 @@
 
 > **English** | [简体中文](./README.zh-CN.md)
 
-An [Orca](https://github.com/stablyai/orca) plugin that lets you open local or remote SSH workspaces (and Orca Bot directories) in **VS Code Web** directly inside an Orca browser tab — edit code and review Git diffs without leaving Orca.
+An [Orca](https://github.com/stablyai/orca) plugin that prepares **VS Code Web** servers and SSH tunnels for your local or remote workspaces (and Orca Bot directories) and copies a ready-to-paste link to your clipboard — paste it into any Orca browser tab to edit code and review Git diffs without leaving Orca.
 
 ## Features
 
 - **Unified Status Bar & Sidebar Picker**: Adds a `vscode link` button to Orca's bottom status bar and a dedicated sidebar panel with a monochrome VS Code icon, listing all your local and paired remote projects, worktrees, and optional Bot directories.
-- **Local Workspaces**: Automatically ensures `code serve-web` is running on `127.0.0.1:8765` and opens the selected folder in a new Orca browser tab.
-- **Remote SSH & Paired Servers**: Automatically starts remote `code-server` bound strictly to remote `127.0.0.1:8765` (never exposed to LAN/WAN) and maintains a background SSH local port-forward (`http://127.0.0.1:<port>/?folder=<path>`).
+- **Local Workspaces (Copy Link)**: Automatically ensures `code serve-web` is running on `127.0.0.1:8765` and copies the ready `http://127.0.0.1:8765/?folder=<path>` link to your clipboard.
+- **Remote SSH & Paired Servers (Copy Link)**: Automatically starts remote `code-server` bound strictly to remote `127.0.0.1:8765` (never exposed to LAN/WAN), maintains a background SSH local port-forward, and copies the ready `http://127.0.0.1:<port>/?folder=<path>` link to your clipboard.
 - **Optional Bot Directory Browser**: Toggle **Show Bot directories** to inspect or edit local and remote `~/.orca/bots/*` folders (`SOUL.md`, `MEMORY.md`, `skills/`, etc.).
 
 ## Prerequisites
@@ -23,7 +23,7 @@ An [Orca](https://github.com/stablyai/orca) plugin that lets you open local or r
 orca plugin install Maylisten/orca-vscode-link
 ```
 
-On first install, Orca will review the requested permissions (`trusted-worker`, workspace read/write) and print an `orca plugin install ... --approve <fingerprint>` command to confirm.
+On first install, Orca will review the requested permissions (`trusted-worker`, workspace read, notifications, plugin settings) and print an `orca plugin install ... --approve <fingerprint>` command to confirm.
 
 ### Update
 
@@ -51,7 +51,7 @@ Configure under **Settings → Plugins → vscode link**:
 
 ## Notes
 
-- **Paired headless Linux servers**: When your active Orca tab belongs to a headless paired Linux server, Orca's CLI does not yet allow creating browser tabs directly inside that remote workspace. In that case, `vscode link` keeps you in your current workspace, brings up the SSH tunnel, and copies the ready `http://127.0.0.1:<port>/?folder=...` URL to your clipboard so you can paste it into a new browser tab.
+- **Copy Link workflow**: Clicking any local or remote project starts the local VS Code Web server or remote SSH tunnel and copies the ready `http://127.0.0.1:<port>/?folder=...` URL to your clipboard without switching your current workspace. Paste the link into a new Orca browser tab (or any browser tab) to open it. The panel also keeps the most recently copied URL with a one-click **Copy again** button.
 - **Clipboard pasting**: Use `Cmd+V` / `Ctrl+V` inside the embedded browser tab (native paste event) rather than the right-click **Paste** menu item.
 
 ## Releasing (Maintainers)

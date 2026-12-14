@@ -1,16 +1,18 @@
 import type { OrcaWorkerApi } from 'orca/worker';
 import type {
+  CopyLinkInput,
+  CopyLinkOutput,
+  CopyUrlInput,
+  CopyUrlOutput,
   ListTargetsOutput,
-  OpenTargetInput,
-  OpenTargetOutput,
   WorkspaceTarget,
 } from './protocol';
 import {
+  copyToClipboard,
   ensureCodeWebUrl,
   listLocalBotDirs,
   listPairedBotDirs,
   listWorktreesFromPairedEnvironments,
-  openBrowserTabInOrca,
   openPickerPanelInOrca,
   type ServerManagerSettings,
 } from './server-manager';
@@ -184,74 +186,101 @@ async function setStatusBar(
   }
 }
 
-async function openTargetInTab(
+async function notify(orca: OrcaWorkerApi, title: string, body: string): Promise<void> {
+  try {
+    await orca.host.call('notifications.show', { title, body });
+  } catch {
+    // ignore notification failure
+  }
+}
+
+async function copyTargetLink(
   orca: OrcaWorkerApi,
-  input: OpenTargetInput,
-): Promise<OpenTargetOutput> {
+  input: CopyLinkInput,
+): Promise<CopyLinkOutput> {
   const label = input.name || input.path.split('/').pop() || input.path;
-  await setStatusBar(orca, `启动 ${label}…`, 'accent');
+  await setStatusBar(orca, `准备 ${label}…`, 'accent');
 
   try {
     const settings = await readSettings(orca);
     const url = await ensureCodeWebUrl(input.path, input.hostId, settings, (m) =>
       orca.log(m),
     );
-    const tabRes = await openBrowserTabInOrca(
-      url,
-      input.environmentName ?? null,
-      (m) => orca.log(m),
-    );
+    const copied = await copyToClipboard(url);
     await setStatusBar(orca, 'vscode link', 'neutral');
 
-    if (tabRes.openedDirectly) {
+    if (copied) {
+      await notify(
+        orca,
+        '已复制 VS Code Web 链接',
+        `${label} 已就绪，链接已复制到剪贴板，在浏览器标签页粘贴即可打开：${url}`,
+      );
       return {
         ok: true,
         url,
-        message: `已在当前工作区新开标签页打开 ${label}`,
+        copied: true,
+        message: `已复制 ${label} 的 VS Code Web 链接，在浏览器标签页粘贴即可打开。`,
       };
     }
 
-    if (tabRes.needsDesktopBridgeSetting) {
-      return {
-        ok: true,
-        url,
-        message:
-          '请在 Orca 桌面端开启该主机的「允许此主机控制其工作区中的 Orca 浏览器标签页」开关以实现一键直开（本次链接已复制，可先 Cmd+V 打开）。',
-      };
-    }
-
+    await notify(
+      orca,
+      'VS Code Web 链接已就绪',
+      `${label} 已就绪，但未能自动写入剪贴板，请手动复制：${url}`,
+    );
     return {
       ok: true,
       url,
-      message: tabRes.copiedToClipboard
-        ? `${label} 隧道已就绪，链接已复制，可在当前顶部新建浏览器标签页 Cmd+V 打开。`
-        : `${label} 隧道已就绪，请打开：${url}`,
+      copied: false,
+      message: `${label} 服务已就绪，但未能自动写入剪贴板，请从下方手动复制链接。`,
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    orca.log(`Failed to open VSCode Web: ${message}`);
+    orca.log(`Failed to prepare VS Code Web link: ${message}`);
     await setStatusBar(orca, 'vscode link', 'warning');
-    try {
-      await orca.host.call('notifications.show', {
-        title: 'vscode link 启动失败',
-        body: message,
-      });
-    } catch {
-      // ignore notification failure
-    }
-    return { ok: false, message };
+    await notify(orca, 'vscode link 复制链接失败', message);
+    return { ok: false, copied: false, message };
   }
 }
 
+async function copyUrlAgain(
+  orca: OrcaWorkerApi,
+  input: CopyUrlInput,
+): Promise<CopyUrlOutput> {
+  const copied = await copyToClipboard(input.url);
+  if (copied) {
+    const labelPrefix = input.label ? `${input.label} 的` : '';
+    await notify(
+      orca,
+      '已复制 VS Code Web 链接',
+      `${labelPrefix}链接已复制到剪贴板，在浏览器标签页粘贴即可打开：${input.url}`,
+    );
+    return {
+      ok: true,
+      copied: true,
+      message: `已再次复制${labelPrefix}链接到剪贴板，在浏览器标签页粘贴即可打开。`,
+    };
+  }
+  return {
+    ok: false,
+    copied: false,
+    message: '未能自动写入剪贴板，请手动复制上方显示的链接。',
+  };
+}
+
 export default function activate(orca: OrcaWorkerApi) {
-  orca.log('VSCode Web plugin activated.');
+  orca.log('vscode link plugin activated.');
 
   orca.panels.handle('vscodeWeb.listTargets', async () => {
     return listWorkspaceTargets(orca);
   });
 
-  orca.panels.handle('vscodeWeb.openTarget', async (input: OpenTargetInput) => {
-    return openTargetInTab(orca, input);
+  orca.panels.handle('vscodeWeb.copyLink', async (input: CopyLinkInput) => {
+    return copyTargetLink(orca, input);
+  });
+
+  orca.panels.handle('vscodeWeb.copyUrl', async (input: CopyUrlInput) => {
+    return copyUrlAgain(orca, input);
   });
 
   orca.commands.register('vscode-web.open', async () => {
@@ -260,15 +289,12 @@ export default function activate(orca: OrcaWorkerApi) {
       await openPickerPanelInOrca('vscode-web', (m) => orca.log(m));
     } catch (err) {
       orca.log(`Could not auto-open picker panel via CLI: ${String(err)}`);
-      try {
-        await orca.host.call('notifications.show', {
-          title: 'VSCode Link',
-          body: '请在右侧栏点击「VSCode Link」图标选择要打开的项目。',
-        });
-      } catch {
-        // ignore
-      }
+      await notify(
+        orca,
+        'vscode link',
+        '请在右侧栏点击「vscode link」图标，选择项目以复制 VS Code Web 链接。',
+      );
     }
-    return 'Opened VSCode Web project picker';
+    return 'Opened vscode link picker';
   });
 }

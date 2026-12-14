@@ -18,7 +18,7 @@ export interface ListTargetsOutput {
   targets: WorkspaceTarget[];
 }
 
-export interface OpenTargetInput {
+export interface CopyLinkInput {
   workspaceId?: string;
   path: string;
   hostId: string | null;
@@ -26,9 +26,21 @@ export interface OpenTargetInput {
   name?: string;
 }
 
-export interface OpenTargetOutput {
+export interface CopyLinkOutput {
   ok: boolean;
   url?: string;
+  copied: boolean;
+  message: string;
+}
+
+export interface CopyUrlInput {
+  url: string;
+  label?: string;
+}
+
+export interface CopyUrlOutput {
+  ok: boolean;
+  copied: boolean;
   message: string;
 }
 
@@ -38,9 +50,13 @@ declare module 'orca' {
       input: Record<string, never>;
       output: ListTargetsOutput;
     };
-    'vscodeWeb.openTarget': {
-      input: OpenTargetInput;
-      output: OpenTargetOutput;
+    'vscodeWeb.copyLink': {
+      input: CopyLinkInput;
+      output: CopyLinkOutput;
+    };
+    'vscodeWeb.copyUrl': {
+      input: CopyUrlInput;
+      output: CopyUrlOutput;
     };
   }
   interface PluginPanelEvents {

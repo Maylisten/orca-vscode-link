@@ -26,7 +26,10 @@ const targetsAtom = atom<WorkspaceTarget[]>('targets', []);
 const queryAtom = atom<string>('query', '');
 const showBotsAtom = atom<boolean>('showBots', false);
 const loadingAtom = atom<boolean>('loading', true);
-const openingIdAtom = atom<string | null>('openingId', null);
+const copyingIdAtom = atom<string | null>('copyingId', null);
+const lastCopiedIdAtom = atom<string | null>('lastCopiedId', null);
+const lastCopiedUrlAtom = atom<string>('lastCopiedUrl', '');
+const lastCopiedLabelAtom = atom<string>('lastCopiedLabel', '');
 const statusTextAtom = atom<string>('statusText', '');
 const statusToneAtom = atom<'neutral' | 'success' | 'danger'>('statusTone', 'neutral');
 
@@ -61,15 +64,21 @@ async function refreshTargets() {
   }
 }
 
-async function openProject(target: WorkspaceTarget) {
-  if (read(openingIdAtom)) return;
-  set(openingIdAtom, target.id);
+async function copyProjectLink(target: WorkspaceTarget) {
+  if (read(copyingIdAtom)) return;
+  set(copyingIdAtom, target.id);
   set(statusToneAtom, 'neutral');
-  set(statusTextAtom, `正在启动 ${target.name} 的 vscode link…`);
+  const isRemote = Boolean(target.hostId && target.hostId !== 'local');
+  set(
+    statusTextAtom,
+    isRemote
+      ? `正在准备 ${target.name} 的 SSH 隧道并复制链接…`
+      : `正在启动 ${target.name} 的 VS Code Web 并复制链接…`,
+  );
 
   try {
     const res = await plugin.request(
-      'vscodeWeb.openTarget',
+      'vscodeWeb.copyLink',
       {
         workspaceId: target.id,
         path: target.path,
@@ -79,14 +88,36 @@ async function openProject(target: WorkspaceTarget) {
       },
       { timeoutMs: 45000 },
     );
+    if (res.ok && res.url) {
+      set(lastCopiedIdAtom, target.id);
+      set(lastCopiedUrlAtom, res.url);
+      set(lastCopiedLabelAtom, target.name);
+      set(statusToneAtom, res.copied ? 'success' : 'neutral');
+    } else {
+      set(statusToneAtom, 'danger');
+    }
+    set(statusTextAtom, res.message);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    set(statusToneAtom, 'danger');
+    set(statusTextAtom, `复制链接失败：${msg}`);
+  } finally {
+    set(copyingIdAtom, null);
+  }
+}
+
+async function copyLastUrlAgain() {
+  const url = read(lastCopiedUrlAtom);
+  if (!url || read(copyingIdAtom)) return;
+  const label = read(lastCopiedLabelAtom);
+  try {
+    const res = await plugin.request('vscodeWeb.copyUrl', { url, label }, { timeoutMs: 10000 });
     set(statusToneAtom, res.ok ? 'success' : 'danger');
     set(statusTextAtom, res.message);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     set(statusToneAtom, 'danger');
-    set(statusTextAtom, `打开失败：${msg}`);
-  } finally {
-    set(openingIdAtom, null);
+    set(statusTextAtom, `重新复制失败：${msg}`);
   }
 }
 
@@ -106,7 +137,10 @@ export function setup(ctx: PanelContext) {
 
 export default function VSCodeWebPickerPanel() {
   const loading = read(loadingAtom);
-  const openingId = read(openingIdAtom);
+  const copyingId = read(copyingIdAtom);
+  const lastCopiedId = read(lastCopiedIdAtom);
+  const lastCopiedUrl = read(lastCopiedUrlAtom);
+  const lastCopiedLabel = read(lastCopiedLabelAtom);
   const items = read(filteredTargetsAtom);
   const query = read(queryAtom);
   const showBots = read(showBotsAtom);
@@ -121,7 +155,7 @@ export default function VSCodeWebPickerPanel() {
           variant="ghost"
           size="xs"
           icon="refresh"
-          disabled={loading || openingId !== null}
+          disabled={loading || copyingId !== null}
           onPress={() => {
             void refreshTargets();
           }}
@@ -141,7 +175,7 @@ export default function VSCodeWebPickerPanel() {
 
       <Row justify="between" align="center">
         <Text size="xs" muted>
-          点选项目后自动在新建标签页中打开
+          点选项目以启动服务并复制 VS Code Web 链接，在浏览器标签页粘贴即可打开
         </Text>
         <Switch
           label="显示 Bot 目录"
@@ -154,6 +188,27 @@ export default function VSCodeWebPickerPanel() {
         <Text size="xs" tone={statusTone}>
           {statusText}
         </Text>
+      ) : null}
+
+      {lastCopiedUrl ? (
+        <Stack gap="sm">
+          <Row justify="between" align="center" gap="sm">
+            <Text size="xs" muted>
+              {lastCopiedLabel ? `已准备 ${lastCopiedLabel} 链接` : '最近复制的链接'}
+            </Text>
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={copyingId !== null}
+              onPress={() => {
+                void copyLastUrlAgain();
+              }}
+            >
+              再次复制
+            </Button>
+          </Row>
+          <Text size="xs">{lastCopiedUrl}</Text>
+        </Stack>
       ) : null}
 
       <Separator />
@@ -174,7 +229,8 @@ export default function VSCodeWebPickerPanel() {
       ) : (
         <List label="可选项目列表">
           {items.map((item) => {
-            const isOpening = openingId === item.id;
+            const isCopying = copyingId === item.id;
+            const isLastCopied = lastCopiedId === item.id;
             const descParts = [item.hostLabel];
             if (item.branch) descParts.push(item.branch);
             descParts.push(item.path);
@@ -186,16 +242,27 @@ export default function VSCodeWebPickerPanel() {
                 title={item.project && item.project !== item.name ? `${item.project} / ${item.name}` : item.name}
                 description={descParts.join(' · ')}
                 current={item.isCurrent}
-                disabled={openingId !== null}
+                disabled={copyingId !== null}
                 onPress={() => {
-                  void openProject(item);
+                  void copyProjectLink(item);
                 }}
               >
-                {isOpening ? (
-                  <Badge tone="accent">启动中…</Badge>
+                {isCopying ? (
+                  <Badge tone="accent">准备并复制…</Badge>
+                ) : isLastCopied ? (
+                  <Badge tone="success">已复制</Badge>
                 ) : item.isCurrent ? (
-                  <Badge tone="success">当前</Badge>
-                ) : null}
+                  <Row gap="sm" align="center">
+                    <Badge tone="success">当前</Badge>
+                    <Text size="xs" muted>
+                      复制链接
+                    </Text>
+                  </Row>
+                ) : (
+                  <Text size="xs" muted>
+                    复制链接
+                  </Text>
+                )}
               </ListItem>
             );
           })}
