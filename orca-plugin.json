@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "vscode-web",
   "name": "vscode link",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Start local VS Code Web or remote SSH tunnels for your workspaces and bot directories, and copy the ready-to-paste VS Code Web link to your clipboard.",
   "author": {
     "name": "Maylisten",
